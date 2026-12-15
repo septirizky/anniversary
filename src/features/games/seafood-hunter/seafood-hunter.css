@@ -1,0 +1,111 @@
+.sea-hunter {
+  --sea-ink: #171615;
+  color-scheme: dark;
+  font-family: 'Avenir Next', Avenir, 'Trebuchet MS', sans-serif;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+
+.sh-camera { filter: saturate(.82) contrast(1.08) brightness(.72); }
+.sh-vignette {
+  background:
+    linear-gradient(180deg, rgb(14 12 9 / 58%) 0%, transparent 31%, transparent 52%, rgb(14 12 9 / 28%) 68%, rgb(14 12 9 / 84%) 100%),
+    radial-gradient(ellipse at 50% 42%, transparent 20%, rgb(12 10 8 / 44%) 100%);
+}
+.sh-water {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 18% 17%, rgb(211 174 88 / 18%), transparent 33%),
+    radial-gradient(ellipse at 85% 58%, rgb(211 174 88 / 12%), transparent 38%),
+    linear-gradient(150deg, #262219 0%, #1d1c19 44%, #141311 100%);
+}
+.sh-water::before,
+.sh-water::after {
+  position: absolute;
+  content: '';
+  inset: -28%;
+  background: repeating-radial-gradient(ellipse at 55% 40%, transparent 0 72px, rgb(240 214 142 / 5%) 74px 76px, transparent 78px 126px);
+  animation: sh-current 28s linear infinite;
+}
+.sh-water::after { transform: rotate(35deg) scale(1.2); animation-duration: 38s; opacity: .65; }
+.sh-water i {
+  position: absolute;
+  bottom: -18px;
+  left: var(--bubble-x);
+  width: var(--bubble-size);
+  height: var(--bubble-size);
+  border: 1px solid rgb(240 214 142 / 40%);
+  border-radius: 999px;
+  box-shadow: inset -2px -2px 5px rgb(240 214 142 / 17%), 0 0 12px rgb(211 174 88 / 12%);
+  animation: sh-bubble var(--bubble-time) linear infinite;
+}
+.sh-water i:nth-child(1) { --bubble-x: 12%; --bubble-size: 8px; --bubble-time: 11s; }
+.sh-water i:nth-child(2) { --bubble-x: 28%; --bubble-size: 4px; --bubble-time: 14s; animation-delay: -8s; }
+.sh-water i:nth-child(3) { --bubble-x: 53%; --bubble-size: 10px; --bubble-time: 16s; animation-delay: -4s; }
+.sh-water i:nth-child(4) { --bubble-x: 71%; --bubble-size: 6px; --bubble-time: 12s; animation-delay: -9s; }
+.sh-water i:nth-child(5) { --bubble-x: 88%; --bubble-size: 12px; --bubble-time: 18s; animation-delay: -12s; }
+.sh-water i:nth-child(6) { --bubble-x: 42%; --bubble-size: 5px; --bubble-time: 19s; animation-delay: -14s; }
+.sh-pixi canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.sh-timer {
+  display: grid;
+  width: 48px;
+  height: 48px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 50%;
+  background: conic-gradient(#f0d68e var(--timer-turn), rgb(255 255 255 / 12%) 0);
+  box-shadow: 0 8px 32px rgb(0 0 0 / 18%);
+  font: 700 12px ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+  isolation: isolate;
+  position: relative;
+}
+.sh-timer::before { content: ''; position: absolute; inset: 4px; z-index: -1; border-radius: inherit; background: #1d1c19; }
+.sh-throw { background: linear-gradient(145deg, #ffe7ad, #efa95d 75%, #dc8b4c); }
+.sh-start { background: linear-gradient(115deg, #f4dc93, #d3ae58 70%, #c49a3f); }
+.sh-spinner { animation: sh-spin .85s linear infinite; }
+.sh-feedback { animation: sh-feedback-in .24s cubic-bezier(.2,.8,.2,1) both; }
+.sh-intro { animation: sh-card-in .48s cubic-bezier(.2,.8,.2,1) both; }
+
+@keyframes sh-current { to { transform: rotate(360deg); } }
+@keyframes sh-bubble { 0% { transform: translate3d(0,0,0); opacity: 0; } 12% { opacity: .48; } 88% { opacity: .2; } 100% { transform: translate3d(24px,-110vh,0); opacity: 0; } }
+@keyframes sh-spin { to { transform: rotate(360deg); } }
+@keyframes sh-feedback-in { from { opacity: 0; transform: translateY(10px) scale(.96); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes sh-card-in { from { opacity: 0; transform: translateY(16px) scale(.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
+
+@media (max-height: 700px) {
+  .sh-intro { padding: 1.25rem; }
+  .sh-intro .my-5 { margin-top: .75rem; margin-bottom: .75rem; }
+  .sh-intro .mt-5 { margin-top: .75rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sh-water::before, .sh-water::after, .sh-water i, .sh-spinner, .sh-feedback, .sh-intro { animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+}
+
+/* Round catch button (net icon), bottom centre. */
+.sh-net-button {
+  border: 2px solid rgb(255 241 184 / 85%);
+  background: radial-gradient(circle at 35% 28%, #fff1b8, #e9c45f 45%, #b8893a 100%);
+  color: #2b2110;
+  box-shadow: 0 10px 34px rgb(0 0 0 / 45%), 0 0 0 6px rgb(211 174 88 / 18%);
+}
+
+/* A start button that cannot be used looks clearly inactive. */
+.sh-start:disabled { background: #3a352c; color: rgb(242 235 217 / 45%); box-shadow: none; }
+
+.sh-back {
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  padding: .45rem .8rem;
+  border: 1px solid rgb(211 174 88 / 30%);
+  border-radius: 999px;
+  color: #e7ddc5;
+  font-size: .75rem;
+  font-weight: 600;
+}
+.sh-back:hover { border-color: rgb(240 214 142 / 60%); color: #f0d68e; }

@@ -1,0 +1,20 @@
+# Deploy: docker compose --env-file .env.production up -d --build
+services:
+  bdg-anniversary-web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api}
+        VITE_SOCKET_URL: ${VITE_SOCKET_URL:-}
+    environment:
+      # Where Nginx forwards /api and /socket.io (the API compose project publishes this host port).
+      API_UPSTREAM: ${API_UPSTREAM:-http://host.docker.internal:7011}
+      # Only substitute API_UPSTREAM; leave Nginx's own $variables untouched.
+      NGINX_ENVSUBST_FILTER: ^API_UPSTREAM$
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      # Caddy: anniversary.bandjak.com -> 127.0.0.1:7012 (bound to localhost; Caddy is the public entry).
+      - "127.0.0.1:${WEB_HOST_PORT:-7012}:80"
+    restart: unless-stopped
