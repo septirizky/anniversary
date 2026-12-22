@@ -9,12 +9,35 @@ const empty = { recipientName: '', recipientPhone: '', attendeeLimit: 1, note: '
 const partyLabel = (limit) => (limit === 1 ? '1 orang' : `${limit} orang (+${limit - 1} pendamping)`);
 const statusLabel = { PENDING: 'Menunggu RSVP', ATTENDING: 'Hadir', DECLINED: 'Tidak hadir', REVOKED: 'Dibatalkan' };
 
+const PAGE_SIZE = 20;
+
+function pageNumbers(page, pageCount) {
+  const pages = new Set([1, pageCount, page - 1, page, page + 1]);
+  const sorted = [...pages].filter((n) => n >= 1 && n <= pageCount).sort((a, b) => a - b);
+  return sorted.flatMap((n, i) => (i && n - sorted[i - 1] > 1 ? ['…', n] : [n]));
+}
+
+function Pagination({ page, pageCount, onChange }) {
+  if (pageCount <= 1) return null;
+  const go = (n) => { onChange(n); document.getElementById('invitation-list')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+  const base = 'min-w-9 rounded-lg border px-3 py-1.5 text-sm tabular-nums';
+  return <nav aria-label="Halaman undangan" className="mt-5 flex flex-wrap items-center justify-center gap-2">
+    <button type="button" disabled={page === 1} onClick={() => go(page - 1)} className={`${base} border-[#d3ae58]/30 text-[#f0d68e] hover:bg-[#d3ae58]/10 disabled:opacity-40`}>‹ Sebelumnya</button>
+    {pageNumbers(page, pageCount).map((n, i) => n === '…'
+      ? <span key={`gap-${i}`} className="px-1 text-[#9e9279]">…</span>
+      : <button key={n} type="button" aria-current={n === page ? 'page' : undefined} onClick={() => go(n)} className={`${base} ${n === page ? 'border-[#d3ae58] bg-[#d3ae58] font-semibold text-[#261d0c]' : 'border-[#d3ae58]/30 text-[#f0d68e] hover:bg-[#d3ae58]/10'}`}>{n}</button>)}
+    <button type="button" disabled={page === pageCount} onClick={() => go(page + 1)} className={`${base} border-[#d3ae58]/30 text-[#f0d68e] hover:bg-[#d3ae58]/10 disabled:opacity-40`}>Berikutnya ›</button>
+  </nav>;
+}
+
 export default function InvitationManagementPage() {
   const confirm = useConfirm();
   const toast = useToast();
   const [items, setItems] = useState([]);
   const [form, setForm] = useState(empty);
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
   const [newLink, setNewLink] = useState('');
   const [copied, setCopied] = useState(false);
   const [copiedId, setCopiedId] = useState('');
@@ -29,17 +52,24 @@ export default function InvitationManagementPage() {
   const [batchBusy, setBatchBusy] = useState(false);
   const fileInput = useRef(null);
 
-  async function load() {
-    const { data } = await apiClient.get('/admin/invitations', { params: { search } });
-    setItems(data.data.invitations);
+  async function load(targetPage = page) {
+    const { data } = await apiClient.get('/admin/invitations', { params: { search: search || undefined, page: targetPage, limit: PAGE_SIZE } });
+    const count = data.meta?.total ?? data.data.invitations.length;
+    const lastPage = Math.max(1, Math.ceil(count / PAGE_SIZE));
+    if (targetPage > lastPage) { setPage(lastPage); return; }
+    setItems(data.data.invitations); setTotal(count);
   }
-  useEffect(() => { load().catch(() => { setError('Undangan gagal dimuat.'); toast.error('Undangan gagal dimuat.'); }); }, [search]);
+  useEffect(() => { setPage(1); }, [search]);
+  useEffect(() => {
+    const timer = setTimeout(() => { load(page).catch(() => { setError('Undangan gagal dimuat.'); toast.error('Undangan gagal dimuat.'); }); }, search ? 250 : 0);
+    return () => clearTimeout(timer);
+  }, [search, page]);
 
   async function create(event) {
     event.preventDefault(); setError(''); setNewLink(''); setCopied(false); setBusy(true);
     try {
       const { data } = await apiClient.post('/admin/invitations', { ...form, attendeeLimit: Number(form.attendeeLimit) });
-      setNewLink(data.data.invitation.url); setForm(empty); await load();
+      setNewLink(data.data.invitation.url); setForm(empty); if (page === 1) await load(1); else setPage(1);
       toast.success(`Undangan untuk ${data.data.invitation.recipientName} berhasil dibuat.`);
     } catch (cause) { const message = cause.response?.data?.error?.message || 'Undangan tidak dapat dibuat.'; setError(message); toast.error(message); }
     finally { setBusy(false); }
@@ -62,7 +92,7 @@ export default function InvitationManagementPage() {
       const { data } = await apiClient.post('/admin/invitations/import', { invitations: batchRows });
       setBatchResults(data.data.invitations); setBatchRows([]); setBatchFileName('');
       if (fileInput.current) fileInput.current.value = '';
-      await load();
+      if (page === 1) await load(1); else setPage(1);
       toast.success(`${data.data.count} undangan berhasil dibuat dari Excel.`);
     } catch (cause) { const message = cause.response?.data?.error?.message || 'Undangan batch gagal dibuat. Tidak ada data batch yang disimpan.'; setBatchError(message); toast.error(message); }
     finally { setBatchBusy(false); }
@@ -148,7 +178,7 @@ export default function InvitationManagementPage() {
       {batchResults.length > 0 && <section className="mb-6 rounded-2xl border border-[#d3ae58]/40 bg-[#201e1b]/90 p-5 sm:p-6"><div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center"><div><p className="text-xs font-semibold uppercase tracking-[.18em] text-[#d3ae58]">Simpan sekarang</p><h2 className="mt-1 font-serif text-xl font-semibold">{batchResults.length} link undangan berhasil dibuat</h2><p className="mt-1 text-sm text-[#b7ad98]">URL rahasia hanya tersedia pada hasil ini. Unduh daftar sebelum meninggalkan halaman.</p></div><button onClick={downloadResults} className="shrink-0 rounded-lg bg-[#d3ae58] px-4 py-3 text-sm font-semibold text-[#261d0c]">Unduh semua link (.csv)</button></div><div className="mt-4 max-h-[420px] overflow-auto rounded-xl border border-[#d3ae58]/15"><table className="w-full min-w-[720px] text-left text-sm"><thead className="sticky top-0 bg-[#29251d] text-xs uppercase tracking-wider text-[#d3ae58]"><tr><th className="px-3 py-3">Penerima</th><th className="px-3 py-3">WhatsApp</th><th className="px-3 py-3">Jumlah</th><th className="px-3 py-3">Pengirim</th><th className="px-3 py-3">Kode</th><th className="px-3 py-3">Link</th></tr></thead><tbody>{batchResults.map((item) => <tr key={item.invitationCode} className="border-t border-[#d3ae58]/10"><td className="px-3 py-3">{item.recipientName}</td><td className="px-3 py-3 text-[#b7ad98]">{item.recipientPhone || '—'}</td><td className="px-3 py-3 tabular-nums">{item.attendeeLimit}</td><td className="px-3 py-3 text-[#b7ad98]">{item.sentBy || '—'}</td><td className="px-3 py-3 font-mono text-xs text-[#b7ad98]">{item.invitationCode}</td><td className="px-3 py-3"><div className="flex gap-3"><a href={item.url} target="_blank" rel="noreferrer" className="text-[#e2c779] underline underline-offset-4">Buka</a><button type="button" onClick={() => copy(item.url)} className="text-[#e2c779] underline underline-offset-4">Salin</button></div></td></tr>)}</tbody></table></div></section>}
 
       <div className="grid gap-6 lg:grid-cols-[minmax(270px,.8fr)_1.5fr]"><form onSubmit={create} className="h-fit rounded-2xl border border-[#d3ae58]/20 bg-[#201e1b]/90 p-5 sm:p-6"><h2 className="font-serif text-lg font-semibold">Buat satu undangan</h2><label className="mt-5 block text-sm text-[#ded4be]">Nama penerima<input required minLength="2" maxLength="120" value={form.recipientName} onChange={(event) => setForm({ ...form, recipientName: event.target.value })} className="staff-input" autoComplete="name" /></label><label className="mt-4 block text-sm text-[#ded4be]">Nomor WhatsApp <span className="text-xs text-[#8d836f]">(opsional)</span><input minLength="6" maxLength="30" value={form.recipientPhone} onChange={(event) => setForm({ ...form, recipientPhone: event.target.value })} className="staff-input" autoComplete="tel" /></label><label className="mt-4 block text-sm text-[#ded4be]">Jumlah orang<select value={form.attendeeLimit} onChange={(event) => setForm({ ...form, attendeeLimit: Number(event.target.value) })} className="staff-input [color-scheme:dark]">{Array.from({ length: MAX_PARTY_SIZE }, (_, index) => index + 1).map((count) => <option key={count} value={count}>{partyLabel(count)}</option>)}</select></label><label className="mt-4 block text-sm text-[#ded4be]">Keterangan <span className="text-xs text-[#8d836f]">(opsional)</span><input maxLength="200" value={form.note} onChange={(event) => setForm({ ...form, note: event.target.value })} className="staff-input" placeholder="Direktur PT …" /></label><label className="mt-4 block text-sm text-[#ded4be]">Pengirim undangan <span className="text-xs text-[#8d836f]">(opsional)</span><input maxLength="80" value={form.sentBy} onChange={(event) => setForm({ ...form, sentBy: event.target.value })} className="staff-input" placeholder="Bu Shandra" /></label><button disabled={busy} className="mt-5 w-full rounded-xl bg-[#d3ae58] px-4 py-3 font-semibold text-[#261d0c] disabled:opacity-50">{busy ? 'Menyiapkan…' : 'Siapkan undangan digital'}</button></form>
-        <section className="min-w-0 rounded-2xl border border-[#d3ae58]/20 bg-[#201e1b]/90 p-5 sm:p-6"><div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center"><div><h2 className="font-serif text-lg font-semibold">Semua undangan</h2><p className="mt-1 text-xs text-[#9e9279]">{items.length} data pada halaman ini</p></div><div className="flex flex-col gap-2 sm:flex-row sm:items-center"><input aria-label="Cari nama atau WhatsApp" placeholder="Cari nama, WhatsApp, kode, pengirim…" value={search} onChange={(event) => setSearch(event.target.value)} className="staff-input mt-0 sm:max-w-xs" /><button type="button" onClick={exportExcel} disabled={exporting} className="shrink-0 rounded-xl border border-[#d3ae58]/45 px-4 py-3 text-sm font-medium text-[#f0d68e] hover:bg-[#d3ae58]/10 disabled:opacity-50">{exporting ? 'Menyiapkan…' : 'Ekspor Excel'}</button></div></div><div className="mt-5 space-y-3">{items.map((item) => <article key={item.id} className="rounded-xl border border-[#d3ae58]/18 p-4"><div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start"><div><Link className="font-medium hover:text-[#f0d68e]" to={`/invitations/${item.id}`}>{item.recipientName}</Link><p className="mt-1 text-sm text-[#b7ad98]">{[item.recipientPhone, item.invitationCode].filter(Boolean).join(' · ')}</p>{(item.note || item.sentBy) && <p className="mt-1 text-xs text-[#b7ad98]">{item.note}{item.note && item.sentBy ? ' · ' : ''}{item.sentBy && <>Pengirim: <span className="text-[#e2c779]">{item.sentBy}</span></>}</p>}<p className="mt-2 text-xs text-[#9e9279]">{item.registeredParticipantCount}/{item.attendeeLimit} orang terdaftar</p></div><div className="flex flex-wrap items-center gap-3"><span className="rounded-full border border-[#d3ae58]/30 px-2.5 py-1 text-xs text-[#e2c779]">{statusLabel[item.status]}</span>{item.url ? <button type="button" onClick={() => copyLink(item)} className="rounded-lg border border-[#d3ae58]/40 px-3 py-1.5 text-xs font-medium text-[#f0d68e] hover:bg-[#d3ae58]/10">{copiedId === item.id ? 'Tersalin ✓' : 'Salin link'}</button> : item.status === 'PENDING' && <button type="button" onClick={() => issueLink(item)} title="Link lama tidak tersimpan" className="rounded-lg border border-dashed border-[#d3ae58]/40 px-3 py-1.5 text-xs text-[#e2c779] hover:bg-[#d3ae58]/10">Buat link</button>}{item.status === 'PENDING' && <button onClick={() => revoke(item)} className="text-xs text-rose-300 hover:text-rose-200">Batalkan</button>}</div></div></article>)}{!items.length && <p className="py-10 text-center text-sm text-[#9e9279]">Belum ada undangan yang cocok.</p>}</div></section></div>
+        <section id="invitation-list" className="min-w-0 scroll-mt-4 rounded-2xl border border-[#d3ae58]/20 bg-[#201e1b]/90 p-5 sm:p-6"><div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center"><div><h2 className="font-serif text-lg font-semibold">Semua undangan</h2><p className="mt-1 text-xs text-[#9e9279]">{total ? `${(page - 1) * PAGE_SIZE + 1}–${(page - 1) * PAGE_SIZE + items.length} dari ${total} undangan` : '0 undangan'}</p></div><div className="flex flex-col gap-2 sm:flex-row sm:items-center"><input aria-label="Cari nama atau WhatsApp" placeholder="Cari nama, WhatsApp, kode, pengirim…" value={search} onChange={(event) => setSearch(event.target.value)} className="staff-input mt-0 sm:max-w-xs" /><button type="button" onClick={exportExcel} disabled={exporting} className="shrink-0 rounded-xl border border-[#d3ae58]/45 px-4 py-3 text-sm font-medium text-[#f0d68e] hover:bg-[#d3ae58]/10 disabled:opacity-50">{exporting ? 'Menyiapkan…' : 'Ekspor Excel'}</button></div></div><div className="mt-5 space-y-3">{items.map((item) => <article key={item.id} className="rounded-xl border border-[#d3ae58]/18 p-4"><div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start"><div><Link className="font-medium hover:text-[#f0d68e]" to={`/invitations/${item.id}`}>{item.recipientName}</Link><p className="mt-1 text-sm text-[#b7ad98]">{[item.recipientPhone, item.invitationCode].filter(Boolean).join(' · ')}</p>{(item.note || item.sentBy) && <p className="mt-1 text-xs text-[#b7ad98]">{item.note}{item.note && item.sentBy ? ' · ' : ''}{item.sentBy && <>Pengirim: <span className="text-[#e2c779]">{item.sentBy}</span></>}</p>}<p className="mt-2 text-xs text-[#9e9279]">{item.registeredParticipantCount}/{item.attendeeLimit} orang terdaftar</p></div><div className="flex flex-wrap items-center gap-3"><span className="rounded-full border border-[#d3ae58]/30 px-2.5 py-1 text-xs text-[#e2c779]">{statusLabel[item.status]}</span>{item.url ? <button type="button" onClick={() => copyLink(item)} className="rounded-lg border border-[#d3ae58]/40 px-3 py-1.5 text-xs font-medium text-[#f0d68e] hover:bg-[#d3ae58]/10">{copiedId === item.id ? 'Tersalin ✓' : 'Salin link'}</button> : item.status === 'PENDING' && <button type="button" onClick={() => issueLink(item)} title="Link lama tidak tersimpan" className="rounded-lg border border-dashed border-[#d3ae58]/40 px-3 py-1.5 text-xs text-[#e2c779] hover:bg-[#d3ae58]/10">Buat link</button>}{item.status === 'PENDING' && <button onClick={() => revoke(item)} className="text-xs text-rose-300 hover:text-rose-200">Batalkan</button>}</div></div></article>)}{!items.length && <p className="py-10 text-center text-sm text-[#9e9279]">Belum ada undangan yang cocok.</p>}</div><Pagination page={page} pageCount={Math.max(1, Math.ceil(total / PAGE_SIZE))} onChange={setPage} /></section></div>
     </div>
   </main>;
 }
