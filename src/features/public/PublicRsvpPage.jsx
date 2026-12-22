@@ -119,8 +119,9 @@ export default function PublicRsvpPage() {
   const [memoryPhotos, setMemoryPhotos] = useState([]);
   const [eventDetails, setEventDetails] = useState(undefined);
   const [names, setNames] = useState(['']);
-  const [withCompanion, setWithCompanion] = useState(false);
-  const [companionName, setCompanionName] = useState('');
+  // Party size chosen by the guest (1 = just the invitee), up to the invitation's "Jumlah".
+  const [partySize, setPartySize] = useState(1);
+  const [companionNames, setCompanionNames] = useState([]);
   const [characters, setCharacters] = useState([]);
   const [characterId, setCharacterId] = useState(null);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -198,7 +199,7 @@ export default function PublicRsvpPage() {
   useEffect(() => { if (invitation?.status === 'PENDING') void loadCharacters(); }, [invitation?.status]);
   const selectedCharacter = characters.find((item) => item.id === characterId) || null;
   const inviteeName = names[0] || '';
-  const companionLabel = `${inviteeName.trim() || 'Your name'} +1`;
+  const companionLabel = (number) => `${inviteeName.trim() || 'Your name'} +${number}`;
 
   async function submit(event) {
     event.preventDefault();
@@ -210,7 +211,7 @@ export default function PublicRsvpPage() {
           response,
           ...(characterId ? { characterId } : {}),
           // The companion's name as typed; left empty, they are registered as "<invitee> +1".
-          attendees: [{ fullName: inviteeName.trim() }, ...(withCompanion && limit > 1 ? [{ fullName: companionName.trim() || companionLabel }] : [])],
+          attendees: [{ fullName: inviteeName.trim() }, ...Array.from({ length: Math.min(partySize, limit) - 1 }, (_, index) => ({ fullName: (companionNames[index] || '').trim() || companionLabel(index + 1) }))],
         }
         : { response };
       const { data } = await apiClient.post(`/invitations/${token}/rsvp`, payload);
@@ -221,7 +222,7 @@ export default function PublicRsvpPage() {
     } finally { setBusy(false); }
   }
 
-  const limit = Math.min(invitation?.attendeeLimit || 2, 2);
+  const limit = Math.max(1, Math.min(invitation?.attendeeLimit || 1, 10));
   const openInvitation = (event) => {
     event.preventDefault();
     setOpened(true);
@@ -295,7 +296,7 @@ export default function PublicRsvpPage() {
               </div>
             </fieldset>
             {response === 'ATTENDING' && <div className="mt-6 space-y-4">
-              <div><h2 className="text-sm font-medium text-[#f0d68e]">Guest names</h2><p className="mt-1 text-xs leading-5 text-[#c6bda8]">Confirm your name and choose your seafood character. You may bring one companion.</p></div>
+              <div><h2 className="text-sm font-medium text-[#f0d68e]">Guest names</h2><p className="mt-1 text-xs leading-5 text-[#c6bda8]">Confirm your name and choose your seafood character.{limit > 1 ? ` You may bring up to ${limit - 1} ${limit === 2 ? 'companion' : 'companions'}.` : ''}</p></div>
               <div className="rsvp-guest-row">
                 <button type="button" className="rsvp-character-button" onClick={() => setPickerOpen(true)} aria-label={selectedCharacter ? `Character: ${selectedCharacter.name}. Change character` : 'Choose a character'}>
                   {selectedCharacter ? <CharacterArt character={selectedCharacter} /> : <span className="character-art is-empty" aria-hidden="true">?</span>}
@@ -306,16 +307,16 @@ export default function PublicRsvpPage() {
               <p className="text-xs leading-5 text-[#c6bda8]">{selectedCharacter ? <>Your character: <strong className="text-[#f0d68e]">{selectedCharacter.name}</strong>.</> : 'No character chosen yet — tap the circle to choose, or we will pick one for you.'}</p>
               {limit > 1 && <fieldset>
                 <legend className="mb-2 text-sm font-medium text-[#f0d68e]">How many guests?</legend>
-                <div className="grid grid-cols-2 gap-2">
-                  <button type="button" aria-pressed={!withCompanion} onClick={() => setWithCompanion(false)} className="invite-gold-choice rounded-lg px-3 py-3 text-sm font-medium">1 pax<span className="block text-[11px] font-normal opacity-75">Just me</span></button>
-                  <button type="button" aria-pressed={withCompanion} onClick={() => setWithCompanion(true)} className="invite-gold-choice rounded-lg px-3 py-3 text-sm font-medium">2 pax<span className="block text-[11px] font-normal opacity-75">Me + 1 companion</span></button>
+                <div className={`grid gap-2 ${limit === 2 ? 'grid-cols-2' : limit === 3 ? 'grid-cols-3' : 'grid-cols-4'}`}>
+                  {Array.from({ length: limit }, (_, index) => index + 1).map((count) => <button key={count} type="button" aria-pressed={partySize === count} onClick={() => setPartySize(count)} className="invite-gold-choice rounded-lg px-2 py-3 text-sm font-medium">{count} pax<span className="block text-[11px] font-normal opacity-75">{count === 1 ? 'Just me' : `Me + ${count - 1}`}</span></button>)}
                 </div>
               </fieldset>}
-              {withCompanion && limit > 1 && <label className="block text-sm text-[#e8dfca]">Companion's name<input minLength={2} maxLength={120} autoComplete="off" value={companionName} onChange={(event) => setCompanionName(event.target.value)} placeholder={companionLabel} className="invite-gold-input mt-2" aria-describedby="companion-note" /><span id="companion-note" className="mt-1.5 block text-xs leading-5 text-[#a89b7f]">Optional — left empty, your companion is listed as “{companionLabel}”. Your companion shares your character.</span></label>}
+              {Array.from({ length: Math.min(partySize, limit) - 1 }, (_, index) => <label key={index} className="block text-sm text-[#e8dfca]">{limit > 2 ? `Companion ${index + 1} name` : "Companion's name"}<input minLength={2} maxLength={120} autoComplete="off" value={companionNames[index] || ''} onChange={(event) => setCompanionNames((names) => { const next = [...names]; next[index] = event.target.value; return next; })} placeholder={companionLabel(index + 1)} className="invite-gold-input mt-2" /></label>)}
+              {partySize > 1 && <p className="text-xs leading-5 text-[#a89b7f]">Optional — a name left empty is listed as “{companionLabel(1)}”{partySize > 2 ? ', “+2”, …' : ''}. Companions share your character and each gets their own QR ticket.</p>}
             </div>}
             {error && <p role="alert" className="mt-5 rounded-lg border border-red-300/30 bg-red-950/30 p-3 text-sm text-red-100">{error}</p>}
             <button disabled={busy} className="invite-shimmer-button mt-6 w-full rounded-lg border border-[#f0d68e] bg-gradient-to-b from-[#edcf7f] to-[#c49a3f] px-4 py-3.5 font-semibold text-[#2b2110] shadow-[0_5px_22px_rgba(211,174,88,.14)] transition hover:brightness-110 disabled:opacity-60"><span className="relative z-10">{busy ? 'Sending…' : response === 'ATTENDING' ? 'Confirm attendance' : 'Send my regrets'}</span></button>
-            <p className="mt-4 text-center text-[11px] leading-5 text-[#aa9f87]">Each invitation admits up to {limit} people. Your details are used for this event only.</p>
+            <p className="mt-4 text-center text-[11px] leading-5 text-[#aa9f87]">{limit === 1 ? 'This invitation admits 1 person.' : `This invitation admits up to ${limit} people.`} Your details are used for this event only.</p>
           </form>}
         </section>
 

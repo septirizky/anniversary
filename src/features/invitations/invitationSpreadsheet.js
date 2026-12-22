@@ -147,7 +147,7 @@ async function parseXlsx(file) {
       const cellType = cell.getAttribute('t');
       const valueNode = cell.getElementsByTagNameNS('*', 'v')[0];
       const value = valueNode?.textContent ?? '';
-      if (cell.getElementsByTagNameNS('*', 'f').length) throw new Error(`Formula tidak didukung (${reference}). Isi nama dan nomor sebagai nilai biasa.`);
+      // Formulas (e.g. a "No" column filled with =A2+1): use the value Excel saved with it.
       if (cellType === 's') row[column - 1] = sharedStrings[Number(value)] ?? '';
       else if (cellType === 'inlineStr') row[column - 1] = textContent(cell.getElementsByTagNameNS('*', 'is')[0] || cell);
       else if (cellType === 'str' || cellType === 'e') row[column - 1] = value;
@@ -158,10 +158,26 @@ async function parseXlsx(file) {
   return rows;
 }
 
-const headerKey = (value) => String(value ?? '').trim().toLocaleLowerCase('id-ID').replace(/[\s_./-]+/g, '');
-const nameHeaders = new Set(['nama', 'namapenerima', 'namalengkap', 'name', 'recipientname']);
-const phoneHeaders = new Set(['nomortelepon', 'nomortelp', 'telepon', 'nomorhp', 'nomorhandphone', 'nohandphone', 'handphone', 'notelpon', 'notelp', 'nohp', 'whatsapp', 'nowhatsapp', 'nomorwhatsapp', 'phone', 'recipientphone']);
+const headerKey = (value) => String(value ?? '').trim().toLocaleLowerCase('id-ID').replace(/[\s_./()-]+/g, '');
+const nameHeaders = new Set(['nama', 'namapenerima', 'namalengkap', 'namatamu', 'name', 'recipientname']);
+const phoneHeaders = new Set(['nomortelepon', 'nomortelp', 'telepon', 'nomorhp', 'nomorhandphone', 'nohandphone', 'handphone', 'notelpon', 'notelp', 'nohp', 'wa', 'nowa', 'whatsapp', 'nowhatsapp', 'nomorwhatsapp', 'phone', 'recipientphone']);
+const countHeaders = new Set(['jumlah', 'jumlahorang', 'jumlahtamu', 'jumlahundangan', 'pax', 'kuota']);
+const noteHeaders = new Set(['keterangan', 'ket', 'jabatan', 'catatan', 'note']);
+const senderHeaders = new Set(['pengirimanundangan', 'pengirimundangan', 'pengirim', 'dikirimoleh', 'pic']);
+export const MAX_PARTY_SIZE = 10;
+const findColumn = (header, names) => header.findIndex((cell) => names.has(headerKey(cell)));
+const cellText = (value) => (value == null ? '' : String(value).trim());
 
+// Excel often stores phone numbers as numbers, which drops the leading 0 (81234… -> 081234…).
+function phoneText(value) {
+  if (typeof value === 'number') {
+    const digits = String(Math.round(value));
+    return digits.startsWith('8') ? `0${digits}` : digits;
+  }
+  return cellText(value);
+}
+
+// Columns: Nama, WhatsApp, Jumlah, Keterangan, Pengirim Undangan (others such as "No" are ignored).
 export async function parseInvitationSpreadsheet(file) {
   if (!file) throw new Error('Pilih file Excel terlebih dahulu.');
   if (file.size > MAX_FILE_BYTES) throw new Error('Ukuran file maksimal 5 MB.');
@@ -172,28 +188,32 @@ export async function parseInvitationSpreadsheet(file) {
   else throw new Error('Gunakan file Excel .xlsx atau .csv. File .xls lama belum didukung.');
   const header = rows.find((row) => row?.some((cell) => String(cell ?? '').trim()));
   if (!header) throw new Error('File belum memiliki baris judul kolom.');
-  const nameIndex = header.findIndex((cell) => nameHeaders.has(headerKey(cell)));
-  const phoneIndex = header.findIndex((cell) => phoneHeaders.has(headerKey(cell)));
-  if (nameIndex < 0 || phoneIndex < 0) throw new Error('Kolom wajib: Nama penerima dan Nomor WhatsApp.');
+  const nameIndex = findColumn(header, nameHeaders);
+  const phoneIndex = findColumn(header, phoneHeaders);
+  const countIndex = findColumn(header, countHeaders);
+  const noteIndex = findColumn(header, noteHeaders);
+  const senderIndex = findColumn(header, senderHeaders);
+  if (nameIndex < 0 || countIndex < 0) throw new Error('Kolom wajib: Nama dan Jumlah. Kolom WhatsApp, Keterangan, dan Pengirim Undangan opsional (lihat template).');
 
   const headerIndex = rows.indexOf(header);
   const invitations = [];
   const errors = [];
   for (let index = headerIndex + 1; index < rows.length; index += 1) {
     const row = rows[index] || [];
-    const rawName = row[nameIndex];
-    const rawPhone = row[phoneIndex];
-    if ((rawName == null || String(rawName).trim() === '') && (rawPhone == null || String(rawPhone).trim() === '')) continue;
+    const recipientName = cellText(row[nameIndex]);
+    const recipientPhone = phoneIndex < 0 ? '' : phoneText(row[phoneIndex]);
+    const rawCount = cellText(row[countIndex]);
+    if (!recipientName && !recipientPhone && !rawCount) continue;
     const rowNumber = index + 1;
-    if (typeof rawPhone !== 'string') {
-      errors.push(`Baris ${rowNumber}: nomor telepon harus disimpan sebagai teks agar angka 0 di awal tidak hilang.`);
-      continue;
-    }
-    const recipientName = typeof rawName === 'string' ? rawName.trim() : '';
-    const recipientPhone = rawPhone.trim();
+    const attendeeLimit = Number(rawCount);
+    const note = noteIndex < 0 ? '' : cellText(row[noteIndex]);
+    const sentBy = senderIndex < 0 ? '' : cellText(row[senderIndex]);
     if (recipientName.length < 2 || recipientName.length > 120) errors.push(`Baris ${rowNumber}: nama harus berisi 2–120 karakter.`);
-    else if (recipientPhone.length < 6 || recipientPhone.length > 30) errors.push(`Baris ${rowNumber}: nomor WhatsApp harus berisi 6–30 karakter.`);
-    else invitations.push({ recipientName, recipientPhone });
+    else if (recipientPhone && (recipientPhone.length < 6 || recipientPhone.length > 30)) errors.push(`Baris ${rowNumber}: nomor WhatsApp harus berisi 6–30 karakter (atau dikosongkan).`);
+    else if (!Number.isInteger(attendeeLimit) || attendeeLimit < 1 || attendeeLimit > MAX_PARTY_SIZE) errors.push(`Baris ${rowNumber}: Jumlah harus angka 1–${MAX_PARTY_SIZE}.`);
+    else if (note.length > 200) errors.push(`Baris ${rowNumber}: Keterangan maksimal 200 karakter.`);
+    else if (sentBy.length > 80) errors.push(`Baris ${rowNumber}: Pengirim Undangan maksimal 80 karakter.`);
+    else invitations.push({ recipientName, recipientPhone, attendeeLimit, note, sentBy });
   }
   if (errors.length) throw new Error(`${errors.slice(0, 8).join(' ')}${errors.length > 8 ? ` Dan ${errors.length - 8} kesalahan lain.` : ''}`);
   if (!invitations.length) throw new Error('Tidak ada baris undangan yang dapat diimpor.');
@@ -208,7 +228,7 @@ export function invitationResultsCsv(invitations) {
     return `"${text.replaceAll('"', '""')}"`;
   };
   return [
-    ['Nama penerima', 'Nomor WhatsApp', 'Kode undangan', 'Link undangan'],
-    ...invitations.map((item) => [item.recipientName, item.recipientPhone, item.invitationCode, item.url]),
+    ['Nama penerima', 'Nomor WhatsApp', 'Jumlah', 'Keterangan', 'Pengirim undangan', 'Kode undangan', 'Link undangan'],
+    ...invitations.map((item) => [item.recipientName, item.recipientPhone, item.attendeeLimit, item.note, item.sentBy, item.invitationCode, item.url]),
   ].map((row) => row.map(quote).join(',')).join('\r\n');
 }
