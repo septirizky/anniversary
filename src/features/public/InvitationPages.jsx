@@ -69,6 +69,15 @@ export function InvitePage({ className = '', label, decorations, children, ...re
   </section>;
 }
 
+// Guest lists are often typed in capitals ("SYAHM UDRIJAN LUBIS"); capitals in a script font
+// are hard to read, so an all-caps name is shown as "Syahm Udrijan Lubis". Names that already
+// mix upper and lower case are left exactly as entered.
+export function displayName(name = '') {
+  const text = String(name).trim();
+  if (/\p{Ll}/u.test(text)) return text;
+  return text.toLocaleLowerCase('id-ID').replace(/(^|[\s(.'-])(\p{L})/gu, (_, before, letter) => before + letter.toLocaleUpperCase('id-ID'));
+}
+
 export function CoverPage({ id, recipientName, onOpen, onOpenTicket, playPanel, movingGold }) {
   const logoRef = useRef(null);
   return <InvitePage
@@ -83,7 +92,7 @@ export function CoverPage({ id, recipientName, onOpen, onOpenTicket, playPanel, 
     </>}
   >
     <p className="invite-cover-greeting">Warm greetings,</p>
-    <h1 className="invite-cover-name invite-gold-text">{recipientName}</h1>
+    <h1 className="invite-cover-name invite-gold-text" aria-label={recipientName}>{displayName(recipientName)}</h1>
     <Divider />
     <p className="invite-cover-greeting">We invite you to our</p>
     <img ref={logoRef} className="invite-cover-logo" src="/invitation/logo-25th.webp" alt="25th Anniversary Bandar Djakarta" width="1004" height="565" />
